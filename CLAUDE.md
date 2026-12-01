@@ -210,21 +210,21 @@ installer names + workflow tag check), `package.json`, `src-tauri/Cargo.toml`. T
 copy it too: the `spektro_photo` entry in `src-tauri/Cargo.lock` and the top-level `version`
 (two places) in `package-lock.json`; bump those in the same commit.
 
+**Bump with one command:** `npm version X.Y.Z` (or `patch` / `minor`). npm updates `package.json` and
+`package-lock.json`, then its `version` hook (`scripts/sync-version.mjs`) copies the version into
+`tauri.conf.json`, `Cargo.toml` and `Cargo.lock`. `.npmrc` has `git-tag-version=false`, so npm doesn't
+commit or tag. CI refuses to build if the three version files differ.
+
 Flow (this is how 0.1.2 went out):
-1. On `dev`: bump versions, move `CHANGELOG.md`'s `[Unreleased]` items under `[X.Y.Z] - date`
+1. On `dev`: bump versions (`npm version X.Y.Z`), move `CHANGELOG.md`'s `[Unreleased]` items under `[X.Y.Z] - date`
    (new empty `[Unreleased]` above, fix the compare links at the bottom), update the README's
    "Current version" and "What's new". Commit, `git push origin dev`.
 2. PR `dev` → `main` on GitHub. 0.1.2 used **squash and merge** (one commit on `main`, history stays
    clean); PRs #1–#4 were normal merge commits. Either works; squash needs step 5.
-3. Tag on an up-to-date `main` (the local `main` has been stale before, so always pull), check,
-   push **only the tag** (never `git push --tags`):
-   ```bash
-   git checkout main
-   git pull origin main
-   git tag -a v0.1.3 -m "Spektro Photo 0.1.3"
-   git show v0.1.3:src-tauri/tauri.conf.json | grep '"version"'
-   git push origin v0.1.3
-   ```
+3. The merge to `main` runs `release.yml`. Its `tag` job checks that the three version files agree and,
+   if `vX.Y.Z` doesn't exist yet, creates and pushes the tag, then the build runs (a push to `main` that
+   doesn't change the version builds nothing). Tagging by hand still works: on an up-to-date `main`,
+   `git tag -a vX.Y.Z -m "Spektro Photo X.Y.Z"`, then `git push origin vX.Y.Z` (only the tag, never `git push --tags`).
 4. GitHub Actions checks the tag against `tauri.conf.json`, builds macOS (signed + notarized) and
    Windows in parallel, and uploads to a **draft** release. Check the `.dmg` with `spctl`, paste the
    CHANGELOG section into the notes, publish.
