@@ -10,20 +10,75 @@
 #   APPLE_PASSWORD              an app-specific password (not your real one)
 #   APPLE_TEAM_ID               your 10-character Team ID
 #
-# Trigger: push a tag that matches the version in src-tauri/tauri.conf.json
-#   git tag v0.1.0 && git push origin v0.1.0
-# or run it by hand from the Actions tab ("Run workflow").
+# Triggers:
+#   - Push to main (e.g. merging the dev → main PR): if the version in
+#     src-tauri/tauri.conf.json has no tag yet, the `tag` job creates and pushes
+#     vX.Y.Z, then the build runs. If the tag already exists (a README fix, say),
+#     nothing is built. So: bump the version on dev, merge to main, done.
+#   - Push a tag by hand that matches the version:
+#       git tag v0.1.0 && git push origin v0.1.0
+#   - Run it by hand from the Actions tab ("Run workflow").
 
 name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
 
+# Two quick pushes to main shouldn't race each other to create the same tag.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  # Only on a push to main: tag the commit with the app version if that tag
+  # doesn't exist yet. A tag pushed with GITHUB_TOKEN doesn't start another
+  # workflow run (GitHub's rule against loops), so the build below is chained
+  # with `needs:` instead of relying on the tag trigger.
+  tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # needed to push the tag
+    outputs:
+      release: ${{ steps.tag.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create the version tag if it's new
+        id: tag
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          CARGO_VERSION=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d '"' -f2)
+          if [ "$VERSION" != "$PKG_VERSION" ] || [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::Versions differ: tauri.conf.json $VERSION, package.json $PKG_VERSION, Cargo.toml $CARGO_VERSION"
+            exit 1
+          fi
+          TAG="v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "$TAG already exists, so this push isn't a release. Nothing to build."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Spektro Photo $VERSION"
+          git push origin "$TAG"
+          echo "Created $TAG on $(git rev-parse --short HEAD)"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: tag
+    # Run when `tag` made a new tag, or when `tag` was skipped because this run
+    # came from a hand-pushed tag or "Run workflow". (A skipped `needs` job
+    # would otherwise skip this one too; !cancelled() overrides that.)
+    if: ${{ !cancelled() && (needs.tag.result == 'skipped' || needs.tag.outputs.release == 'true') }}
     permissions:
       contents: write # needed to create the release and upload assets
     strategy:
