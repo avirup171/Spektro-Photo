@@ -143,6 +143,59 @@ jobs:
           rm certificate.p12
           security find-identity -v -p codesigning build.keychain
 
+      # Windows installers need NSIS and WiX, which Tauri downloads from GitHub
+      # on every build. Those downloads sometimes get cut off, and the bundler
+      # then fails with "hash mismatch of downloaded file". Keep the tools
+      # between runs, and on a cache miss fetch NSIS ourselves with retries.
+      - name: Cache Tauri's Windows bundler tools
+        if: matrix.platform == 'windows-latest'
+        uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/tauri
+          key: tauri-tools-windows-${{ hashFiles('package-lock.json') }}
+          restore-keys: tauri-tools-windows-
+
+      # Same files, layout and SHA-1s as tauri-bundler 2.10.3 (@tauri-apps/cli
+      # 2.12.3), src/bundle/windows/nsis/mod.rs. If a newer CLI wants a different
+      # NSIS, the bundler sees NSIS.exe is outdated and downloads it itself.
+      - name: Pre-fetch NSIS
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $tools = Join-Path $env:LOCALAPPDATA 'tauri'
+          $nsis = Join-Path $tools 'NSIS'
+          if (Test-Path (Join-Path $nsis 'NSIS.exe')) { Write-Host 'NSIS restored from cache'; exit 0 }
+
+          function Get-Verified($url, $sha1, $out) {
+            for ($i = 1; $i -le 5; $i++) {
+              try {
+                Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+                $hash = (Get-FileHash $out -Algorithm SHA1).Hash
+                if ($hash -eq $sha1) { Write-Host "Downloaded $url"; return }
+                Write-Warning "Attempt ${i}: SHA-1 is $hash, expected $sha1"
+              } catch { Write-Warning "Attempt ${i}: $_" }
+              Start-Sleep -Seconds (10 * $i)
+            }
+            throw "Couldn't download $url after 5 attempts"
+          }
+
+          foreach ($dir in @($nsis, (Join-Path $tools 'nsis-3.13'))) {
+            if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          }
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          Get-Verified 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' 'DB14F8AF2EA346B786C6AE19343F61AAF5E09B8E' $zip
+          Expand-Archive $zip -DestinationPath $tools
+          Rename-Item (Join-Path $tools 'nsis-3.13') 'NSIS'
+
+          $plugins = Join-Path $nsis 'Plugins\x86-unicode\additional'
+          New-Item -ItemType Directory -Force $plugins | Out-Null
+          Get-Verified 'https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll' '75197FEE3C6A814FE035788D1C34EAD39349B860' (Join-Path $plugins 'nsis_tauri_utils.dll')
+
+          $exe = (Get-FileHash (Join-Path $nsis 'NSIS.exe') -Algorithm SHA1).Hash
+          if ($exe -ne '6D45D4E8CCF18FE1FDAC9164058F356102A2ECF2') { throw "Unexpected NSIS.exe SHA-1 $exe" }
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
