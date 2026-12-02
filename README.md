@@ -12,6 +12,7 @@
   <a href="../../releases/latest"><b>Download the latest release</b></a>
   &nbsp;·&nbsp; Current version: 0.1.4 &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a>
+  &nbsp;·&nbsp; <a href="https://buymeacoffee.com/avirup171">Buy me a coffee ☕</a>
 </p>
 
 ![Library grid](docs/screenshot-grid.jpg)
@@ -233,6 +234,12 @@ The workflow needs these repository secrets for macOS signing: `APPLE_CERTIFICAT
 - [x] Export: resize, convert, strip location
 - [x] HEIC / HEIF on macOS
 - [ ] Camera RAW support (Apple's ImageIO, used for HEIC, can also decode most RAW files on macOS)
+
+## Support
+
+Spektro Photo is free and open source, built in my spare time. If it's useful to you, you can support its development:
+
+<a href="https://buymeacoffee.com/avirup171"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="45"></a>
 
 ## License
 
