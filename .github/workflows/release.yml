@@ -166,6 +166,8 @@ jobs:
             The Mac builds are signed and notarized by Apple.
             The Windows build isn't signed yet, so SmartScreen may show
             "Windows protected your PC": click "More info" → "Run anyway".
+
+            Enjoying Spektro Photo? You can support it with a [coffee ☕](https://buymeacoffee.com/avirup171).
           releaseDraft: true # review, then publish by hand
           prerelease: false
           args: ${{ matrix.args }}
